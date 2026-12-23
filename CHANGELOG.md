@@ -4,6 +4,24 @@ Notable changes to `verifactu`. Consumers pin the crate by git rev; each
 entry states its semver impact against the last pinned rev. While the
 crate is 0.x, a breaking change bumps the minor version.
 
+## [0.4.0] — 2026-12-23
+
+Measured against `b89a42c` (0.3.0). Semver: minor bump, 0.3 → 0.4: the
+re-exported `rustls` changes version and features. Error codes unchanged.
+
+### Changed — breaking
+
+- **The AEAT transport offers a post-quantum key exchange**
+  (`X25519MLKEM768`, first of its groups). `rustls` goes from `=0.23.39` on
+  ring to `=0.23.49` on aws-lc-rs. A server without it takes a classical
+  exchange: AEAT's hosts, production and pruebas, complete the handshake that
+  way today.
+
+  Migration: a consumer that pins `rustls` moves its pin to `=0.23.49`, and
+  one that calls `rustls::crypto::ring` through the re-export calls
+  `rustls::crypto::aws_lc_rs`. Building needs a C
+  compiler, and CMake on some targets.
+
 ## [0.3.0] — 2026-10-23
 
 Measured against `8234d1a` (0.2.0). Semver: minor bump, 0.2 → 0.3, for

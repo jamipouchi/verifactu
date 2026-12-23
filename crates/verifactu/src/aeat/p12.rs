@@ -158,7 +158,7 @@ mod tests {
             rustls::sign::CertifiedKey::from_der(
                 identity.chain().to_vec(),
                 identity.key(),
-                &rustls::crypto::ring::default_provider(),
+                &rustls::crypto::aws_lc_rs::default_provider(),
             )
             .unwrap_or_else(|e| {
                 panic!("{label}: the leaf is first (the key matches the end entity): {e}")

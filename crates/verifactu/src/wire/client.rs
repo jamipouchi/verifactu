@@ -53,7 +53,7 @@ impl HttpWireClient {
         let certified = rustls::sign::CertifiedKey::from_der(
             chain,
             key,
-            &rustls::crypto::ring::default_provider(),
+            &rustls::crypto::aws_lc_rs::default_provider(),
         )
         .map_err(|e| WireError::Protocol {
             detail: format!("client certificate rejected at construction: {e}"),
@@ -106,10 +106,10 @@ impl HttpWireClient {
         resolver: Arc<dyn rustls::client::ResolvesClientCert>,
         request_timeout: Duration,
     ) -> Self {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut config = rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
-            .expect("ring supports the enabled TLS versions (workspace pin: 1.3 + 1.2)")
+            .expect("aws-lc-rs supports the enabled TLS versions (workspace pin: 1.3 + 1.2)")
             .with_root_certificates(roots.clone())
             .with_client_cert_resolver(resolver);
         // ALPN: http/1.1 only — nothing else may be negotiated (the

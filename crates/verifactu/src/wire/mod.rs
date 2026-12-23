@@ -1,6 +1,6 @@
 //! The shared HTTP(S) client leg: pooled HTTP/1.1 over plain `http`
-//! and rustls `https`. The ring provider is pinned over rustls's
-//! default aws-lc-rs, which needs cmake+CC at build time.
+//! and rustls `https`. The aws-lc-rs provider is named at each use, never
+//! taken from the process: it offers the post-quantum X25519MLKEM768 first.
 
 mod client;
 mod recorder;

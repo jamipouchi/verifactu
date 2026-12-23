@@ -25,10 +25,10 @@ pub async fn serve_tls(router: axum::Router) -> (std::net::SocketAddr, rustls::R
     let (ca_cert, ca_key) = mint_test_ca();
     let (server_cert, server_key) = mint_server_identity(&ca_cert, &ca_key);
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
-    .expect("ring supports the default TLS versions")
+    .expect("aws-lc-rs supports the default TLS versions")
     .with_no_client_auth()
     .with_single_cert(vec![server_cert], server_key)
     .expect("the test server config builds");
@@ -67,17 +67,19 @@ pub async fn serve_tls_client_certs(
         )),
     };
 
-    let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(trust_store(&ca_cert)))
-        .build()
-        .expect("the client-cert verifier builds");
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .expect("ring supports the default TLS versions")
-    .with_client_cert_verifier(verifier)
-    .with_single_cert(vec![server_cert], server_key)
-    .expect("the test server config builds");
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(trust_store(&ca_cert)),
+        Arc::clone(&provider),
+    )
+    .build()
+    .expect("the client-cert verifier builds");
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("aws-lc-rs supports the default TLS versions")
+        .with_client_cert_verifier(verifier)
+        .with_single_cert(vec![server_cert], server_key)
+        .expect("the test server config builds");
     let address =
         serve_owned_loopback(tokio_rustls::TlsAcceptor::from(Arc::new(config)), router).await;
     (address, trust_store(&ca_cert), identity)
