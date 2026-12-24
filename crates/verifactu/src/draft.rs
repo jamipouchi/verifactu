@@ -168,6 +168,7 @@ pub struct InvoiceDraft {
         Vec<FacturaId>,
         Option<ImporteRectificacion>,
     )>,
+    sustituidas: Vec<FacturaId>,
     fecha_operacion: Option<FechaExpedicion>,
     ref_externa: Option<String>,
 }
@@ -223,6 +224,14 @@ impl InvoiceDraft {
         importe_rectificacion: Option<ImporteRectificacion>,
     ) -> Self {
         self.rectificativa = Some((tipo, facturas, importe_rectificacion));
+        self
+    }
+
+    /// The simplified invoices this one replaces (`FacturasSustituidas`):
+    /// only on an `F3` (Validaciones §3.1.3.5).
+    #[must_use]
+    pub fn sustituye(mut self, facturas: Vec<FacturaId>) -> Self {
+        self.sustituidas = facturas;
         self
     }
 
@@ -342,6 +351,7 @@ impl InvoiceDraft {
             lines: self.lines,
             destinatarios: self.destinatarios,
             rectificativa: self.rectificativa,
+            sustituidas: self.sustituidas,
             fecha_operacion: self.fecha_operacion,
             ref_externa: self.ref_externa,
             macrodato: importe_total.abs() >= MACRODATO_CENTS,
@@ -365,6 +375,7 @@ struct Built {
         Vec<FacturaId>,
         Option<ImporteRectificacion>,
     )>,
+    sustituidas: Vec<FacturaId>,
     fecha_operacion: Option<FechaExpedicion>,
     ref_externa: Option<String>,
     macrodato: bool,
@@ -468,6 +479,7 @@ pub async fn emit_draft(
         desglose: built.lines.as_slice(),
         tipo_rectificativa,
         facturas_rectificadas,
+        facturas_sustituidas: built.sustituidas.as_slice(),
         importe_rectificacion,
         fecha_operacion: built.fecha_operacion,
         destinatarios: built.destinatarios.as_slice(),

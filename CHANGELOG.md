@@ -4,6 +4,28 @@ Notable changes to `verifactu`. Consumers pin the crate by git rev; each
 entry states its semver impact against the last pinned rev. While the
 crate is 0.x, a breaking change bumps the minor version.
 
+## [0.5.0] — 2026-12-24
+
+Measured against `08eba2e` (0.4.0). Semver: minor bump, 0.4 → 0.5, for
+one new field on a struct consumers build. Error codes unchanged.
+
+### Added — breaking
+
+- **An F3 names the simplified invoices it replaces**
+  (`FacturasSustituidas`). `EmissionContext::facturas_sustituidas` on the
+  engine face, `InvoiceDraft::sustituye(facturas)` on the flat one. Only
+  an `F3` carries it (Validaciones §3.1.3.5, AEAT 1116) and it stays
+  optional there. Live at pruebas on 2026-12-24: an F3 naming two F2 and
+  one naming none both answered `Correcto`.
+
+  Migration: an `EmissionContext { .. }` literal without
+  `..EmissionContext::default()` adds `facturas_sustituidas: &[]`.
+
+### Fixed
+
+- `FacturasRectificadas` of more than 1000 facturas is refused before it
+  is sealed: SI.xsd admits 1000.
+
 ## [0.4.0] — 2026-12-23
 
 Measured against `b89a42c` (0.3.0). Semver: minor bump, 0.3 → 0.4: the

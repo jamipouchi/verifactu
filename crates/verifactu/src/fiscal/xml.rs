@@ -8,8 +8,8 @@ use crate::domain::money::Money;
 use crate::domain::series;
 
 use crate::fiscal::{
-    rules, DetalleDesglose, EmissionContext, IdOtroType, IdentificacionDestinatario, Modality,
-    Obligado, RechazoPrevio, SistemaInformaticoConfig,
+    rules, DetalleDesglose, EmissionContext, FacturaId, IdOtroType, IdentificacionDestinatario,
+    Modality, Obligado, RechazoPrevio, SistemaInformaticoConfig,
 };
 
 pub(crate) const NS_SUMINISTRO: &str = "https://www2.agenciatributaria.gob.es/static_files/common/internet/dep/aplicaciones/es/aeat/tike/cont/ws/SuministroInformacion.xsd";
@@ -111,6 +111,26 @@ fn check_tipo_2_2(field: &'static str, rate: Money) -> Result<(), SerializeError
         });
     }
     Ok(())
+}
+
+/// `FacturasRectificadas` or `FacturasSustituidas`, absent when empty.
+fn facturas_node(out: &mut String, list: &str, item: &str, facturas: &[FacturaId]) {
+    if facturas.is_empty() {
+        return;
+    }
+    out.extend(["<", list, ">"]);
+    for factura in facturas {
+        out.extend(["<", item, ">"]);
+        tag(out, "sum1:IDEmisorFactura", &factura.nif);
+        tag(out, "sum1:NumSerieFactura", &factura.num_serie);
+        tag(
+            out,
+            "sum1:FechaExpedicionFactura",
+            factura.fecha_expedicion.as_str(),
+        );
+        out.extend(["</", item, ">"]);
+    }
+    out.extend(["</", list, ">"]);
 }
 
 pub(crate) fn tag(out: &mut String, name: &str, text: &str) {
@@ -392,21 +412,18 @@ pub(crate) fn registro_alta(
     if let Some(tipo_rect) = ctx.tipo_rectificativa {
         tag(&mut out, "sum1:TipoRectificativa", tipo_rect.wire());
     }
-    if !ctx.facturas_rectificadas.is_empty() {
-        out.push_str("<sum1:FacturasRectificadas>");
-        for rectificada in ctx.facturas_rectificadas {
-            out.push_str("<sum1:IDFacturaRectificada>");
-            tag(&mut out, "sum1:IDEmisorFactura", &rectificada.nif);
-            tag(&mut out, "sum1:NumSerieFactura", &rectificada.num_serie);
-            tag(
-                &mut out,
-                "sum1:FechaExpedicionFactura",
-                rectificada.fecha_expedicion.as_str(),
-            );
-            out.push_str("</sum1:IDFacturaRectificada>");
-        }
-        out.push_str("</sum1:FacturasRectificadas>");
-    }
+    facturas_node(
+        &mut out,
+        "sum1:FacturasRectificadas",
+        "sum1:IDFacturaRectificada",
+        ctx.facturas_rectificadas,
+    );
+    facturas_node(
+        &mut out,
+        "sum1:FacturasSustituidas",
+        "sum1:IDFacturaSustituida",
+        ctx.facturas_sustituidas,
+    );
     if let Some(rectificacion) = &ctx.importe_rectificacion {
         out.push_str("<sum1:ImporteRectificacion>");
         tag(
@@ -528,13 +545,18 @@ fn check_alta(
     if let Some(ref_ext) = ctx.ref_externa {
         check_text("RefExterna", ref_ext, 60)?;
     }
-    for rectificada in ctx.facturas_rectificadas {
-        check_nif("IDFacturaRectificada/IDEmisorFactura", &rectificada.nif)?;
-        check_num_serie(
-            "IDFacturaRectificada/NumSerieFactura",
-            &rectificada.num_serie,
-        )?;
-    }
+    check_facturas(
+        "FacturasRectificadas/IDFacturaRectificada",
+        "IDFacturaRectificada/IDEmisorFactura",
+        "IDFacturaRectificada/NumSerieFactura",
+        ctx.facturas_rectificadas,
+    )?;
+    check_facturas(
+        "FacturasSustituidas/IDFacturaSustituida",
+        "IDFacturaSustituida/IDEmisorFactura",
+        "IDFacturaSustituida/NumSerieFactura",
+        ctx.facturas_sustituidas,
+    )?;
     // Nota 1 dates the NIF-IVA by the operation.
     let operacion = ctx.fecha_operacion.as_ref().unwrap_or(fecha).ymd();
     for destinatario in ctx.destinatarios {
@@ -581,6 +603,28 @@ pub(crate) fn is_nif_iva(id: &str, fecha: (i64, u32, u32)) -> bool {
         }
         _ => false,
     }
+}
+
+/// `FacturasRectificadas` or `FacturasSustituidas`: at most 1000
+/// `IDFacturaARType` (SI.xsd), each with an identified issuer
+/// (Validaciones §3.1.3.4, §3.1.3.5).
+fn check_facturas(
+    element: &'static str,
+    emisor: &'static str,
+    num_serie: &'static str,
+    facturas: &[FacturaId],
+) -> Result<(), SerializeError> {
+    if facturas.len() > 1000 {
+        return Err(SerializeError::Cardinality {
+            element,
+            problem: format!("at most 1000 facturas, got {}", facturas.len()),
+        });
+    }
+    for factura in facturas {
+        check_nif(emisor, &factura.nif)?;
+        check_num_serie(num_serie, &factura.num_serie)?;
+    }
+    Ok(())
 }
 
 /// One destinatario's syntax and identification — the rules AEAT applies
@@ -1330,10 +1374,23 @@ mod tests {
     use proptest::prelude::Strategy as _;
 
     use super::{
-        check_nif, check_text, escape_text, parse_tree, registro_alta, EmissionContext, Tree,
+        check_facturas, check_nif, check_text, escape_text, parse_tree, registro_alta,
+        EmissionContext, FacturaId, Tree,
     };
     use crate::fiscal::tests_support::{iva_super, obligado, primer_alta_record, sif};
     use crate::fiscal::Modality;
+
+    #[test]
+    fn a_list_of_facturas_holds_up_to_a_thousand() {
+        let factura = FacturaId {
+            nif: String::from("B12345678"),
+            num_serie: String::from("T00000041"),
+            fecha_expedicion: crate::FechaExpedicion::parse("03-02-2025").expect("a real date"),
+        };
+        let check = |many| check_facturas("list", "nif", "num", &vec![factura.clone(); many]);
+        assert_eq!(check(1000), Ok(()));
+        assert!(check(1001).is_err());
+    }
 
     /// No live bench leg exercises escaping.
     #[test]

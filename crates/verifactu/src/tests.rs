@@ -588,6 +588,68 @@ async fn a_draft_declares_its_operation_date() {
     );
 }
 
+/// An F3 names the tickets it replaces, in their SI.xsd place.
+#[tokio::test]
+async fn an_f3_names_the_tickets_it_replaces() {
+    use crate::engine::{FakeSigner, FakeVerifactuTransport};
+    use crate::{
+        lines, CertificateSource, FacturaId, FechaExpedicion, IDDestinatario,
+        IdentificacionDestinatario, InvoiceDraft, Series, TipoFactura,
+    };
+    let transport = std::sync::Arc::new(FakeVerifactuTransport::new());
+    let tenant = root()
+        .tenant(CertificateSource::Custom {
+            signer: std::sync::Arc::new(FakeSigner::new()),
+            transport: std::sync::Arc::clone(&transport) as _,
+        })
+        .obligado(Obligado {
+            nombre_razon: String::from("ANA RUIZ PEREZ"),
+            nif: String::from("12345678Z"),
+        })
+        .connect()
+        .expect("hermetic legs");
+    let ticket = |num_serie: &str| FacturaId {
+        nif: String::from("12345678Z"),
+        num_serie: num_serie.to_owned(),
+        fecha_expedicion: FechaExpedicion::parse("31-01-2025").expect("a real date"),
+    };
+    tenant
+        .emit_invoice(
+            InvoiceDraft::new()
+                .serie(Series::F, 1)
+                .tipo(TipoFactura::F3)
+                .descripcion("sustituye los tickets de enero")
+                .destinatario(IDDestinatario {
+                    nombre_razon: String::from("CLIENTE EJEMPLO SL"),
+                    identificacion: IdentificacionDestinatario::Nif(String::from("B87654321")),
+                })
+                .sustituye(vec![ticket("T00000041"), ticket("T00000042")])
+                .line(lines::sujeta_iva(2100, 1_000)),
+            None,
+        )
+        .await
+        .expect("an F3 with its tickets");
+    let one = |num_serie: &str| {
+        format!(
+            "<sum1:IDFacturaSustituida><sum1:IDEmisorFactura>12345678Z</sum1:IDEmisorFactura>\
+             <sum1:NumSerieFactura>{num_serie}</sum1:NumSerieFactura>\
+             <sum1:FechaExpedicionFactura>31-01-2025</sum1:FechaExpedicionFactura>\
+             </sum1:IDFacturaSustituida>"
+        )
+    };
+    let sent = transport.sent_envelopes();
+    assert!(
+        sent[0].contains(&format!(
+            "<sum1:TipoFactura>F3</sum1:TipoFactura><sum1:FacturasSustituidas>{}{}\
+             </sum1:FacturasSustituidas><sum1:DescripcionOperacion>",
+            one("T00000041"),
+            one("T00000042")
+        )),
+        "{}",
+        sent[0]
+    );
+}
+
 /// The bring-your-own door: both custody models wire over injected
 /// legs with no HTTP stack — the emitted envelope travels the
 /// injected transport, and (remission law) the alta rides unsigned.

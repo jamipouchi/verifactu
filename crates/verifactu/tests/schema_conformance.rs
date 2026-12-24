@@ -515,14 +515,28 @@ fn importe_rectificacion() -> impl Strategy<Value = ImporteRectificacion> {
 }
 
 /// The rectification block the tipo demands (one case in ten: any).
-fn rectificacion(tipo: TipoFactura) -> BoxedStrategy<Rectificacion> {
-    let factura = (nif(), num_serie(), fecha())
+fn factura_id() -> BoxedStrategy<FacturaId> {
+    (nif(), num_serie(), fecha())
         .prop_map(|(nif, num_serie, fecha_expedicion)| FacturaId {
             nif,
             num_serie,
             fecha_expedicion,
         })
-        .boxed();
+        .boxed()
+}
+
+/// `FacturasSustituidas`, on an `F3` and rarely elsewhere.
+fn sustituidas(tipo: TipoFactura) -> BoxedStrategy<Vec<FacturaId>> {
+    let coherent = if tipo == TipoFactura::F3 { 2 } else { 0 };
+    prop_oneof![
+        WILD => proptest::collection::vec(factura_id(), 0..=coherent),
+        1 => proptest::collection::vec(factura_id(), 0..=2),
+    ]
+    .boxed()
+}
+
+fn rectificacion(tipo: TipoFactura) -> BoxedStrategy<Rectificacion> {
+    let factura = factura_id();
     let arbitrary = (
         proptest::option::of(pick::<TipoRectificativa>()),
         proptest::collection::vec(factura.clone(), 0..=2),
@@ -565,6 +579,7 @@ struct AltaInput {
     destinatarios: Vec<IDDestinatario>,
     tipo_rectificativa: Option<TipoRectificativa>,
     rectificadas: Vec<FacturaId>,
+    sustituidas: Vec<FacturaId>,
     importe_rectificacion: Option<ImporteRectificacion>,
     subsanacion: Option<SiNo>,
     rechazo_previo: Option<RechazoPrevio>,
@@ -618,7 +633,7 @@ fn alta_input() -> impl Strategy<Value = AltaInput> {
                 ),
                 lines,
                 destinatarios,
-                rectificacion(tipo),
+                (rectificacion(tipo), sustituidas(tipo)),
                 flags,
             )
         })
@@ -628,7 +643,7 @@ fn alta_input() -> impl Strategy<Value = AltaInput> {
                 (descripcion, ref_externa, fecha_operacion),
                 lines,
                 destinatarios,
-                (tipo_rectificativa, rectificadas, importe_rectificacion),
+                ((tipo_rectificativa, rectificadas, importe_rectificacion), sustituidas),
                 (subsanacion, rechazo_previo, macrodato),
             )| AltaInput {
                 tipo,
@@ -643,6 +658,7 @@ fn alta_input() -> impl Strategy<Value = AltaInput> {
                 destinatarios,
                 tipo_rectificativa,
                 rectificadas,
+                sustituidas,
                 importe_rectificacion,
                 subsanacion,
                 rechazo_previo,
@@ -746,6 +762,7 @@ proptest! {
             desglose: &input.lines,
             tipo_rectificativa: input.tipo_rectificativa,
             facturas_rectificadas: &input.rectificadas,
+            facturas_sustituidas: &input.sustituidas,
             importe_rectificacion: input.importe_rectificacion.clone(),
             fecha_operacion: input.fecha_operacion.clone(),
             destinatarios: &input.destinatarios,
@@ -981,6 +998,7 @@ fn both_issuer_regimes_remit_schema_valid() {
             destinatarios: destinatarios.to_vec(),
             tipo_rectificativa: None,
             rectificadas: Vec::new(),
+            sustituidas: Vec::new(),
             importe_rectificacion: None,
             subsanacion: None,
             rechazo_previo: None,

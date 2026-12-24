@@ -118,7 +118,7 @@ pub(crate) fn check_alta(
     Ok(())
 }
 
-/// §3.1.3.3, §3.1.3.4, §3.1.3.6.
+/// §3.1.3.3 to §3.1.3.6.
 fn check_rectificacion(ctx: &EmissionContext<'_>, tipo: TipoFactura) -> Result<(), SerializeError> {
     if tipo.is_rectificativa() != ctx.tipo_rectificativa.is_some() {
         return Err(refuse(
@@ -132,6 +132,12 @@ fn check_rectificacion(ctx: &EmissionContext<'_>, tipo: TipoFactura) -> Result<(
     }
     if !tipo.is_rectificativa() && !ctx.facturas_rectificadas.is_empty() {
         return Err(refuse("FacturasRectificadas", "only on R1–R5 (§3.1.3.4)"));
+    }
+    if tipo != TipoFactura::F3 && !ctx.facturas_sustituidas.is_empty() {
+        return Err(refuse(
+            "FacturasSustituidas",
+            "only on F3 (§3.1.3.5, AEAT 1116)",
+        ));
     }
     let sustitutiva = ctx.tipo_rectificativa == Some(TipoRectificativa::Sustitutiva);
     if sustitutiva != ctx.importe_rectificacion.is_some() {
@@ -668,7 +674,7 @@ mod tests {
     use crate::fiscal::tests_support::{iva_super, obligado, primer_alta_record, sif};
     use crate::fiscal::{
         xml, CalificacionOperacion as Calificacion, ClaveRegimen as Clave, DetalleDesglose,
-        EmissionContext, IDDestinatario, IdOtro, IdOtroType, IdentificacionDestinatario,
+        EmissionContext, FacturaId, IDDestinatario, IdOtro, IdOtroType, IdentificacionDestinatario,
         ImporteRectificacion, Impuesto, Modality, OperacionExenta as Exenta, RechazoPrevio, SiNo,
         TipoRectificativa,
     };
@@ -817,6 +823,24 @@ mod tests {
             }),
             "§3.1.3.6",
         );
+        let tickets: &[FacturaId] = Box::leak(Box::new([FacturaId {
+            nif: String::from("B12345678"),
+            num_serie: String::from("T00000041"),
+            fecha_expedicion: fecha(DAY),
+        }]));
+        // FacturasSustituidas is optional on an F3 (§3.1.3.5).
+        assert_eq!(verdict(TipoFactura::F3, DAY, &ok, |_| {}), Ok(()));
+        assert_eq!(
+            verdict(TipoFactura::F3, DAY, &ok, |c| c.facturas_sustituidas =
+                tickets),
+            Ok(())
+        );
+        for tipo in [F1, F2, TipoFactura::R1] {
+            refused(
+                verdict(tipo, DAY, &ok, |c| c.facturas_sustituidas = tickets),
+                "§3.1.3.5",
+            );
+        }
         refused(verdict(F1, DAY, &ok, |c| c.destinatarios = &[]), "1189");
         let dest: &[IDDestinatario] = Box::leak(Box::new([nif_dest()]));
         refused(

@@ -450,6 +450,9 @@ pub struct EmissionContext<'a> {
     pub desglose: &'a [DetalleDesglose],
     pub tipo_rectificativa: Option<TipoRectificativa>,
     pub facturas_rectificadas: &'a [FacturaId],
+    /// The simplified invoices an `F3` replaces: only there, and optional
+    /// (Validaciones §3.1.3.5, AEAT 1116).
+    pub facturas_sustituidas: &'a [FacturaId],
     /// Required on `Sustitutiva`, forbidden otherwise (Validaciones §3.6).
     pub importe_rectificacion: Option<ImporteRectificacion>,
     /// The operation's date (`FechaOperacion`), when it differs from the
@@ -1246,6 +1249,12 @@ mod tests {
         };
         let error = refused(&primer_alta_record(), &rectificativa, &obligado());
         names_never_echoes(&error, "IDFacturaRectificada/IDEmisorFactura", "B9876543");
+        let sustitutiva = EmissionContext {
+            facturas_sustituidas: &rectificadas,
+            ..alta_ctx()
+        };
+        let error = refused(&primer_alta_record(), &sustitutiva, &obligado());
+        names_never_echoes(&error, "IDFacturaSustituida/IDEmisorFactura", "B9876543");
 
         let destinatario = |nombre_razon: &str, identificacion| {
             let destinatarios = [IDDestinatario {
